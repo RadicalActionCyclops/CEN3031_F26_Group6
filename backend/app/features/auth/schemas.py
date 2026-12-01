@@ -1,6 +1,13 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from app.features.auth.models import (
     AccountStatus,
@@ -14,13 +21,16 @@ class UserRegistration(BaseModel):
     email: EmailStr
     display_name: str = Field(min_length=2, max_length=100)
     password: str = Field(min_length=12, max_length=128)
+    affiliation: AffiliationType
 
-    @field_validator("email")
-    @classmethod
-    def require_uf_email(cls, value: EmailStr) -> EmailStr:
-        if value.lower().rsplit("@", 1)[-1] != "ufl.edu":
+    @model_validator(mode="after")
+    def require_student_uf_email(self) -> "UserRegistration":
+        if (
+            self.affiliation == AffiliationType.STUDENT
+            and self.email.lower().rsplit("@", 1)[-1] != "ufl.edu"
+        ):
             raise ValueError("A @ufl.edu email address is required")
-        return value
+        return self
 
     @field_validator("display_name")
     @classmethod
@@ -66,7 +76,12 @@ class LoginResponse(BaseModel):
 
 
 class EmailVerificationRequest(BaseModel):
-    token: str = Field(min_length=32, max_length=512)
+    email: EmailStr
+    code: str = Field(pattern=r"^\d{6}$")
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
 
 
 class EmailVerificationResponse(BaseModel):

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import { api } from '../../api/client'
+import EmailVerification from './EmailVerification'
 
 
 const initialForm = {
@@ -8,13 +9,14 @@ const initialForm = {
   email: '',
   password: '',
   confirmPassword: '',
+  affiliation: 'student',
 }
 
 export default function Register() {
   const [form, setForm] = useState(initialForm)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [registeredEmail, setRegisteredEmail] = useState('')
+  const [registered, setRegistered] = useState(null)
 
   function updateField(event) {
     setForm((current) => ({
@@ -24,15 +26,14 @@ export default function Register() {
   }
 
   function validate() {
-    if (!form.email.toLowerCase().endsWith('@ufl.edu')) {
-      return 'Use your @ufl.edu email address.'
+    if (
+      form.affiliation === 'student'
+      && !form.email.toLowerCase().endsWith('@ufl.edu')
+    ) {
+      return 'Students must use an @ufl.edu email address.'
     }
-    if (form.password.length < 12) {
-      return 'Password must be at least 12 characters.'
-    }
-    if (form.password !== form.confirmPassword) {
-      return 'Passwords do not match.'
-    }
+    if (form.password.length < 12) return 'Password must be at least 12 characters.'
+    if (form.password !== form.confirmPassword) return 'Passwords do not match.'
     return ''
   }
 
@@ -47,13 +48,13 @@ export default function Register() {
     setError('')
     setLoading(true)
     try {
-      await api.post('/auth/register', {
+      const result = await api.post('/auth/register', {
         display_name: form.displayName,
         email: form.email,
         password: form.password,
+        affiliation: form.affiliation,
       })
-      setRegisteredEmail(form.email)
-      setForm(initialForm)
+      setRegistered(result.user)
     } catch (requestError) {
       setError(requestError.message || 'Unable to create the account.')
     } finally {
@@ -61,84 +62,68 @@ export default function Register() {
     }
   }
 
-  if (registeredEmail) {
+  if (registered) {
     return (
-      <main>
-        <h1>Check the development email outbox</h1>
-        <p>
-          Registration succeeded for {registeredEmail}. Use the verification token
-          written by the backend&apos;s configured development email adapter.
-        </p>
-        <p>
-          Email verification confirms ownership only. UF community eligibility
-          requires a separately approved affiliation check.
-        </p>
-        <a href="/">Continue to login</a>
-      </main>
+      <EmailVerification
+        email={registered.email}
+        affiliation={registered.affiliation}
+      />
     )
   }
 
   return (
     <main>
-      <h1>Create a SwampSpace account</h1>
-      <form onSubmit={handleSubmit}>
-        <label htmlFor="register-name">Display name</label>
-        <input
-          id="register-name"
-          name="displayName"
-          type="text"
-          autoComplete="name"
-          minLength="2"
-          maxLength="100"
-          value={form.displayName}
-          onChange={updateField}
-          required
-        />
+      <section className="panel auth-panel">
+        <p className="eyebrow">Join SwampSpace</p>
+        <h1>Create an account</h1>
+        <p>Choose the registration path that matches your UF connection.</p>
+        <form onSubmit={handleSubmit}>
+          <label htmlFor="register-affiliation">I am a</label>
+          <select
+            id="register-affiliation"
+            name="affiliation"
+            value={form.affiliation}
+            onChange={updateField}
+          >
+            <option value="student">Current student</option>
+            <option value="alumni">UF alumnus/alumna</option>
+          </select>
 
-        <label htmlFor="register-email">UF email</label>
-        <input
-          id="register-email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          value={form.email}
-          onChange={updateField}
-          required
-        />
+          <label htmlFor="register-name">Display name</label>
+          <input id="register-name" name="displayName" type="text"
+            autoComplete="name" minLength="2" maxLength="100"
+            value={form.displayName} onChange={updateField} required />
 
-        <label htmlFor="register-password">Password</label>
-        <input
-          id="register-password"
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          minLength="12"
-          maxLength="128"
-          value={form.password}
-          onChange={updateField}
-          required
-        />
+          <label htmlFor="register-email">
+            {form.affiliation === 'student' ? 'UF email' : 'Email'}
+          </label>
+          <input id="register-email" name="email" type="email"
+            autoComplete="email" value={form.email} onChange={updateField} required />
+          <p className="hint">
+            {form.affiliation === 'student'
+              ? 'Students must use an @ufl.edu address.'
+              : 'Alumni may use any valid email, then submit fictional or fully redacted PDF evidence.'}
+          </p>
 
-        <label htmlFor="register-confirm-password">Confirm password</label>
-        <input
-          id="register-confirm-password"
-          name="confirmPassword"
-          type="password"
-          autoComplete="new-password"
-          value={form.confirmPassword}
-          onChange={updateField}
-          required
-        />
+          <label htmlFor="register-password">Password</label>
+          <input id="register-password" name="password" type="password"
+            autoComplete="new-password" minLength="12" maxLength="128"
+            value={form.password} onChange={updateField} required />
 
-        {error && <p role="alert">{error}</p>}
+          <label htmlFor="register-confirm-password">Confirm password</label>
+          <input id="register-confirm-password" name="confirmPassword" type="password"
+            autoComplete="new-password" value={form.confirmPassword}
+            onChange={updateField} required />
 
-        <button type="submit" disabled={loading}>
-          {loading ? 'Creating account…' : 'Register'}
-        </button>
-      </form>
-      <p>
-        Already registered? <a href="/">Log in</a>
-      </p>
+          {error && <p role="alert" className="error">{error}</p>}
+          <div className="actions">
+            <button type="submit" disabled={loading}>
+              {loading ? 'Creating account…' : 'Register'}
+            </button>
+            <a href="/">Back to login</a>
+          </div>
+        </form>
+      </section>
     </main>
   )
 }

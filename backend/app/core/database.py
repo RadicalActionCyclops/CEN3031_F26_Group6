@@ -45,5 +45,9 @@ def initialize_database(database_engine: Engine = engine) -> None:
     from app.features.community import models as community_models  # noqa: F401
     from app.features.messages import models as message_models  # noqa: F401
     from app.features.profiles import models as profile_models  # noqa: F401
+    from app.features.verification import models as verification_models  # noqa: F401
 
+    from app.core.migrations import run_migrations
+
+    run_migrations(database_engine)
     Base.metadata.create_all(bind=database_engine)

@@ -1,7 +1,11 @@
 import json
 import logging
+import secrets
+import smtplib
+import ssl
 from dataclasses import dataclass
 from datetime import timedelta
+from email.message import EmailMessage
 from pathlib import Path
 
 from fastapi import HTTPException, status
@@ -21,7 +25,9 @@ from app.core.security import (
 from app.features.auth.models import (
     AccountStatus,
     AuthSession,
-    EmailVerificationToken,
+    AffiliationStatus,
+    AffiliationType,
+    EmailVerificationCode,
     User,
 )
 from app.features.auth.schemas import LoginRequest, UserRegistration
@@ -33,7 +39,7 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class RegistrationResult:
     user: User
-    verification_token: str
+    verification_code: str
 
 
 @dataclass(frozen=True)
@@ -74,6 +80,7 @@ def register_user(
         email=email,
         display_name=registration.display_name,
         password_hash=hash_password(registration.password),
+        affiliation=registration.affiliation,
     )
     database.add(user)
     try:
@@ -85,26 +92,20 @@ def register_user(
             detail="An account with this email already exists",
         ) from exc
 
-    raw_token = generate_token()
-    verification = EmailVerificationToken(
-        user_id=user.id,
-        token_hash=hash_token(raw_token, settings),
-        expires_at=utc_now()
-        + timedelta(minutes=settings.verification_token_lifetime_minutes),
-    )
-    database.add(verification)
-    database.commit()
+    code = issue_verification_code(database, user, settings, enforce_limits=False)
     database.refresh(user)
-
-    deliver_verification_email(user.email, raw_token, settings)
-    return RegistrationResult(user=user, verification_token=raw_token)
+    return RegistrationResult(user=user, verification_code=code)
 
 
-def deliver_verification_email(email: str, token: str, settings: Settings) -> None:
+def generate_verification_code() -> str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def deliver_verification_email(email: str, code: str, settings: Settings) -> None:
     message = {
         "to": email,
         "subject": "Verify your SwampSpace email",
-        "verification_token": token,
+        "verification_code": code,
         "verification_path": "/api/auth/verify-email",
     }
 
@@ -115,7 +116,118 @@ def deliver_verification_email(email: str, token: str, settings: Settings) -> No
             outbox_file.write(json.dumps(message) + "\n")
         return
 
+    if settings.email_delivery == "smtp":
+        if not settings.smtp_host or not settings.smtp_from_address:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="SMTP email delivery is not configured",
+            )
+        email_message = EmailMessage()
+        email_message["Subject"] = "Your SwampSpace verification code"
+        email_message["From"] = settings.smtp_from_address
+        email_message["To"] = email
+        email_message.set_content(
+            "Your SwampSpace verification code is "
+            f"{code}. It expires in {settings.verification_code_lifetime_minutes} "
+            "minutes. This class-project verification is not official UF "
+            "enrollment verification."
+        )
+        try:
+            with smtplib.SMTP(
+                settings.smtp_host, settings.smtp_port, timeout=15
+            ) as smtp:
+                if settings.smtp_use_tls:
+                    smtp.starttls(context=ssl.create_default_context())
+                if settings.smtp_username and settings.smtp_password:
+                    smtp.login(
+                        settings.smtp_username,
+                        settings.smtp_password.get_secret_value(),
+                    )
+                smtp.send_message(email_message)
+        except (OSError, smtplib.SMTPException) as exc:
+            logger.exception("Verification email delivery failed")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Verification email could not be delivered",
+            ) from exc
+        return
+
+    if settings.environment == "production":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Console email delivery is disabled in production",
+        )
     logger.warning("Development verification message: %s", json.dumps(message))
+
+
+def issue_verification_code(
+    database: Session,
+    user: User,
+    settings: Settings,
+    *,
+    enforce_limits: bool = True,
+) -> str:
+    now = utc_now()
+    existing_codes = database.scalars(
+        select(EmailVerificationCode)
+        .where(EmailVerificationCode.user_id == user.id)
+        .order_by(EmailVerificationCode.created_at.desc())
+    ).all()
+
+    if enforce_limits and existing_codes:
+        latest = existing_codes[0]
+        seconds_since_latest = (now - as_utc(latest.created_at)).total_seconds()
+        if seconds_since_latest < settings.verification_resend_cooldown_seconds:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Wait before requesting another verification code",
+            )
+        sent_last_hour = sum(
+            1
+            for record in existing_codes
+            if as_utc(record.created_at) >= now - timedelta(hours=1)
+        )
+        if sent_last_hour >= settings.verification_resend_hourly_limit:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Verification code request limit reached",
+            )
+
+    for record in existing_codes:
+        if record.used_at is None and record.invalidated_at is None:
+            record.invalidated_at = now
+
+    code = generate_verification_code()
+    database.add(
+        EmailVerificationCode(
+            user_id=user.id,
+            code_hash=hash_token(code, settings),
+            expires_at=now
+            + timedelta(minutes=settings.verification_code_lifetime_minutes),
+        )
+    )
+    try:
+        database.flush()
+        deliver_verification_email(user.email, code, settings)
+        database.commit()
+    except Exception:
+        database.rollback()
+        raise
+    return code
+
+
+def resend_verification_code(
+    database: Session,
+    email: str,
+    settings: Settings,
+) -> None:
+    ensure_development_auth_available(settings)
+    user = database.scalar(
+        select(User).where(User.email == normalize_email(email))
+    )
+    if user is None or user.email_verified:
+        return
+    issue_verification_code(database, user, settings)
 
 
 def authenticate_user(
@@ -188,39 +300,60 @@ def invalidate_session(
         database.commit()
 
 
-def verify_email_token(
+def verify_email_code(
     database: Session,
-    raw_token: str,
+    email: str,
+    code: str,
     settings: Settings,
 ) -> User:
     ensure_development_auth_available(settings)
-    token = database.scalar(
-        select(EmailVerificationToken).where(
-            EmailVerificationToken.token_hash == hash_token(raw_token, settings)
-        )
+    user = database.scalar(
+        select(User).where(User.email == normalize_email(email))
     )
-    if (
-        token is None
-        or token.used_at is not None
-        or as_utc(token.expires_at) <= utc_now()
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Verification token is invalid or expired",
-        )
-
-    user = database.get(User, token.user_id)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Verification token is invalid or expired",
+            detail="Verification code is invalid or expired",
+        )
+    verification = database.scalar(
+        select(EmailVerificationCode)
+        .where(EmailVerificationCode.user_id == user.id)
+        .order_by(EmailVerificationCode.created_at.desc())
+    )
+    if (
+        verification is None
+        or verification.used_at is not None
+        or verification.invalidated_at is not None
+        or verification.failed_attempts >= settings.verification_code_max_attempts
+        or as_utc(verification.expires_at) <= utc_now()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code is invalid or expired",
+        )
+
+    if not secrets.compare_digest(
+        verification.code_hash, hash_token(code, settings)
+    ):
+        verification.failed_attempts += 1
+        if verification.failed_attempts >= settings.verification_code_max_attempts:
+            verification.invalidated_at = utc_now()
+        database.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code is invalid or expired",
         )
 
     now = utc_now()
-    token.used_at = now
+    verification.used_at = now
     user.email_verified = True
     user.email_verified_at = now
-    user.account_status = AccountStatus.ACTIVE
+    if user.affiliation == AffiliationType.STUDENT:
+        user.account_status = AccountStatus.ACTIVE
+        user.affiliation_status = AffiliationStatus.VERIFIED
+    else:
+        user.account_status = AccountStatus.PENDING
+        user.affiliation_status = AffiliationStatus.UNVERIFIED
     database.commit()
     database.refresh(user)
     return user

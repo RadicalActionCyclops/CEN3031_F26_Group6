@@ -18,7 +18,7 @@ from app.core.database import (
     get_db,
 )
 from app.core.security import require_admin, require_verified_member, utc_now
-from app.features.auth.models import AuthSession, EmailVerificationToken, User
+from app.features.auth.models import AuthSession, EmailVerificationCode, User
 from app.main import create_app
 
 
@@ -77,6 +77,7 @@ def registration_payload(email: str = "student@ufl.edu") -> dict[str, str]:
         "email": email,
         "display_name": "Test Student",
         "password": PASSWORD,
+        "affiliation": "student",
     }
 
 
@@ -91,11 +92,11 @@ def login(context: AuthTestContext, email: str = "student@ufl.edu"):
     )
 
 
-def verification_token(context: AuthTestContext, line_number: int = -1) -> str:
+def verification_code(context: AuthTestContext, line_number: int = -1) -> str:
     outbox_lines = context.settings.email_outbox_path
     with open(outbox_lines, encoding="utf-8") as outbox:
         messages = [json.loads(line) for line in outbox if line.strip()]
-    return messages[line_number]["verification_token"]
+    return messages[line_number]["verification_code"]
 
 
 def test_successful_registration(auth_context: AuthTestContext) -> None:
@@ -194,36 +195,39 @@ def test_logout_invalidates_session(auth_context: AuthTestContext) -> None:
         assert session.invalidated_at is not None
 
 
-def test_verification_token_expiration_and_reuse(
+def test_verification_code_expiration_and_reuse(
     auth_context: AuthTestContext,
 ) -> None:
     register(auth_context, "expired@ufl.edu")
-    expired_token = verification_token(auth_context)
+    expired_code = verification_code(auth_context)
     with auth_context.session_factory() as database:
         token_record = database.scalar(
-            select(EmailVerificationToken).join(User).where(User.email == "expired@ufl.edu")
+            select(EmailVerificationCode).join(User).where(User.email == "expired@ufl.edu")
         )
         assert token_record is not None
         token_record.expires_at = utc_now() - timedelta(minutes=1)
         database.commit()
 
     expired_response = auth_context.client.post(
-        "/api/auth/verify-email", json={"token": expired_token}
+        "/api/auth/verify-email",
+        json={"email": "expired@ufl.edu", "code": expired_code},
     )
     assert expired_response.status_code == 400
 
     register(auth_context, "reused@ufl.edu")
-    reusable_token = verification_token(auth_context)
+    reusable_code = verification_code(auth_context)
     first_use = auth_context.client.post(
-        "/api/auth/verify-email", json={"token": reusable_token}
+        "/api/auth/verify-email",
+        json={"email": "reused@ufl.edu", "code": reusable_code},
     )
     second_use = auth_context.client.post(
-        "/api/auth/verify-email", json={"token": reusable_token}
+        "/api/auth/verify-email",
+        json={"email": "reused@ufl.edu", "code": reusable_code},
     )
 
     assert first_use.status_code == 200
     assert first_use.json()["user"]["email_verified"] is True
-    assert first_use.json()["user"]["affiliation_status"] == "unverified"
+    assert first_use.json()["user"]["affiliation_status"] == "verified"
     assert second_use.status_code == 400
 
 

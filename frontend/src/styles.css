@@ -148,6 +148,11 @@ button {
         color: #174f9c;
     }
 
+    button.danger {
+        background: #9d2424;
+        border-color: #9d2424;
+    }
+
 form .actions {
     margin-top: 24px;
 }
@@ -234,6 +239,24 @@ dd {
 
 .pagination {
     margin: 24px 0;
+}
+
+.auth-panel {
+    max-width: 680px;
+    margin-inline: auto;
+}
+
+.review-list {
+    display: grid;
+    gap: 20px;
+}
+
+.review-card,
+.review-status {
+    border: 1px solid #dce3ed;
+    border-radius: 10px;
+    padding: 20px;
+    margin-top: 20px;
 }
 
 @media (max-width: 650px) {

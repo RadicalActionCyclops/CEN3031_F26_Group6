@@ -28,6 +28,7 @@ SwampSpace/
 │   │   ├── core/
 │   │   ├── features/
 │   │   │   ├── auth/
+│   │   │   ├── verification/
 │   │   │   ├── profiles/
 │   │   │   ├── messages/
 │   │   │   └── community/
@@ -77,6 +78,30 @@ npm run dev
 
 Run project checks with `python -m pytest -v` from `backend` and
 `npm run build` from `frontend`.
+
+## Registration and Verification
+
+- **Students** register with an `@ufl.edu` address and enter a six-digit code
+  that expires after 10 minutes. Five failed attempts invalidate a code, and
+  resend requests have cooldown and hourly limits. Successful verification is
+  a SwampSpace class-project policy—not official UF enrollment verification.
+- **Alumni** may register with any valid email. After verifying email ownership,
+  they log in and submit fictional or fully redacted PDF evidence for an admin
+  to approve or reject. Alumni remain restricted until approval.
+
+Local development writes codes to the ignored email outbox. To send real email,
+set `EMAIL_DELIVERY=smtp` and configure the `SMTP_*` values documented in
+`.env.example`; credentials belong only in `.env`. Alumni PDFs are limited to
+5 MB, stored with random names in a private quarantine outside the repository,
+marked unscanned, available only to admins, and deleted immediately after a
+review decision. Do not upload real transcripts.
+
+Startup applies the idempotent verification migration for existing SQLite
+databases. It adds `email_verification_codes`,
+`alumni_verification_requests`, and a migration-version table without changing
+user IDs or teammate feature relationships. Admin roles must be provisioned by
+a trusted developer or database administrator and cannot be selected during
+registration.
 
 ## Sprint 1 Profiles and Member Search
 
