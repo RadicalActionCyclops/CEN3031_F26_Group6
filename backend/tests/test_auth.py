@@ -1,10 +1,11 @@
 import json
+import ssl
 from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import timedelta
 
 import pytest
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
@@ -19,6 +20,7 @@ from app.core.database import (
 )
 from app.core.security import require_admin, require_verified_member, utc_now
 from app.features.auth.models import AuthSession, EmailVerificationCode, User
+from app.features.auth import service as auth_service
 from app.main import create_app
 
 
@@ -97,6 +99,83 @@ def verification_code(context: AuthTestContext, line_number: int = -1) -> str:
     with open(outbox_lines, encoding="utf-8") as outbox:
         messages = [json.loads(line) for line in outbox if line.strip()]
     return messages[line_number]["verification_code"]
+
+
+def test_authenticated_smtp_uses_verified_tls_before_login(monkeypatch) -> None:
+    events: list[object] = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            events.append(("connect", host, port, timeout))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def ehlo(self):
+            events.append("ehlo")
+
+        def starttls(self, *, context):
+            events.append(("starttls", context))
+
+        def login(self, username, password):
+            events.append(("login", username, password))
+
+        def send_message(self, _message):
+            events.append("send")
+
+    monkeypatch.setattr(auth_service.smtplib, "SMTP", FakeSMTP)
+    settings = Settings(
+        environment="test",
+        secret_key="test-only-secret-that-is-not-used-outside-pytest",
+        email_delivery="smtp",
+        smtp_host="smtp.example.test",
+        smtp_from_address="noreply@example.test",
+        smtp_username="mailer",
+        smtp_password="not-a-real-password",
+        smtp_use_tls=True,
+    )
+
+    auth_service.deliver_verification_email(
+        "student@ufl.edu", "123456", settings
+    )
+
+    starttls_event = next(event for event in events if isinstance(event, tuple) and event[0] == "starttls")
+    tls_context = starttls_event[1]
+    assert tls_context.check_hostname is True
+    assert tls_context.verify_mode == ssl.CERT_REQUIRED
+    assert tls_context.minimum_version >= ssl.TLSVersion.TLSv1_2
+    assert events.index(starttls_event) < events.index(
+        ("login", "mailer", "not-a-real-password")
+    )
+    assert events.index(("login", "mailer", "not-a-real-password")) < events.index("send")
+
+
+def test_authenticated_smtp_rejects_plaintext_configuration(monkeypatch) -> None:
+    def unexpected_smtp(*_args, **_kwargs):
+        pytest.fail("SMTP connection must not open for plaintext authentication")
+
+    monkeypatch.setattr(auth_service.smtplib, "SMTP", unexpected_smtp)
+    settings = Settings(
+        environment="test",
+        secret_key="test-only-secret-that-is-not-used-outside-pytest",
+        email_delivery="smtp",
+        smtp_host="smtp.example.test",
+        smtp_from_address="noreply@example.test",
+        smtp_username="mailer",
+        smtp_password="not-a-real-password",
+        smtp_use_tls=False,
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        auth_service.deliver_verification_email(
+            "student@ufl.edu", "123456", settings
+        )
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail == "Authenticated SMTP requires TLS"
 
 
 def test_successful_registration(auth_context: AuthTestContext) -> None:

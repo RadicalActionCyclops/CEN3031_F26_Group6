@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import Settings
 from app.core.security import as_utc, utc_now
@@ -72,6 +73,42 @@ def latest_request(database: Session, user_id: str) -> AlumniVerificationRequest
     )
 
 
+def _save_evidence_file(content: bytes, settings: Settings) -> tuple[str, Path]:
+    """Synchronously persist evidence with private, exclusive filesystem access."""
+    quarantine = storage_root(settings)
+    destination: Path | None = None
+    descriptor: int | None = None
+    created = False
+    try:
+        quarantine.mkdir(mode=0o700, parents=True, exist_ok=True)
+        quarantine.chmod(0o700)
+        storage_key = f"{secrets.token_hex(24)}.pdf"
+        destination = quarantine / storage_key
+        descriptor = os.open(
+            destination,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+            0o600,
+        )
+        created = True
+        with os.fdopen(descriptor, "wb") as evidence_file:
+            evidence_file.write(content)
+        descriptor = None
+        return storage_key, destination
+    except Exception:
+        if descriptor is not None:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+        if created and destination is not None:
+            destination.unlink(missing_ok=True)
+        raise
+
+
+def _delete_evidence_file(destination: Path) -> None:
+    destination.unlink(missing_ok=True)
+
+
 async def submit_evidence(
     database: Session,
     user: User,
@@ -99,29 +136,25 @@ async def submit_evidence(
             )
 
     content = await read_valid_pdf(upload, settings)
-    quarantine = storage_root(settings)
-    quarantine.mkdir(mode=0o700, parents=True, exist_ok=True)
-    quarantine.chmod(0o700)
-    storage_key = f"{secrets.token_hex(24)}.pdf"
-    destination = quarantine / storage_key
-    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "wb") as evidence_file:
-        evidence_file.write(content)
-
-    request = AlumniVerificationRequest(
-        user_id=user.id,
-        storage_key=storage_key,
-        file_size=len(content),
-        content_sha256=hashlib.sha256(content).hexdigest(),
-        scan_status=EvidenceScanStatus.UNSCANNED,
+    storage_key, destination = await run_in_threadpool(
+        _save_evidence_file,
+        content,
+        settings,
     )
-    database.add(request)
-    user.affiliation_status = AffiliationStatus.PENDING
     try:
+        request = AlumniVerificationRequest(
+            user_id=user.id,
+            storage_key=storage_key,
+            file_size=len(content),
+            content_sha256=hashlib.sha256(content).hexdigest(),
+            scan_status=EvidenceScanStatus.UNSCANNED,
+        )
+        database.add(request)
+        user.affiliation_status = AffiliationStatus.PENDING
         database.commit()
     except Exception:
-        destination.unlink(missing_ok=True)
         database.rollback()
+        await run_in_threadpool(_delete_evidence_file, destination)
         raise
     database.refresh(request)
     return request

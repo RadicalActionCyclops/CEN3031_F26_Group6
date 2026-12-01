@@ -1,4 +1,5 @@
 import json
+import stat
 from collections.abc import Generator
 from dataclasses import dataclass
 
@@ -24,6 +25,7 @@ from app.features.auth.models import (
     UserRole,
 )
 from app.features.verification.models import AlumniVerificationRequest
+from app.features.verification import service as verification_service
 from app.main import create_app
 
 
@@ -134,6 +136,85 @@ def upload(context: VerificationContext, content: bytes = PDF, filename: str = "
         headers=csrf(context),
         files={"evidence": (filename, content, "application/pdf")},
     )
+
+
+def test_evidence_write_runs_in_threadpool_with_private_permissions(
+    verification_context: VerificationContext,
+    monkeypatch,
+) -> None:
+    prepare_alumni(verification_context)
+    called: list[object] = []
+    real_run_in_threadpool = verification_service.run_in_threadpool
+
+    async def tracked_run_in_threadpool(function, *args, **kwargs):
+        called.append(function)
+        return await real_run_in_threadpool(function, *args, **kwargs)
+
+    monkeypatch.setattr(
+        verification_service,
+        "run_in_threadpool",
+        tracked_run_in_threadpool,
+    )
+
+    response = upload(verification_context)
+
+    assert response.status_code == 201
+    assert verification_service._save_evidence_file in called
+    with verification_context.session_factory() as database:
+        request = database.scalar(select(AlumniVerificationRequest))
+        assert request is not None and request.storage_key is not None
+    directory = verification_service.storage_root(verification_context.settings)
+    destination = directory / request.storage_key
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+    assert stat.S_IMODE(destination.stat().st_mode) == 0o600
+
+
+def test_partial_evidence_file_is_removed_when_write_fails(
+    verification_context: VerificationContext,
+    monkeypatch,
+) -> None:
+    class FailingFile:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def write(self, _content):
+            raise OSError("simulated write failure")
+
+    monkeypatch.setattr(
+        verification_service.os,
+        "fdopen",
+        lambda *_args, **_kwargs: FailingFile(),
+    )
+
+    with pytest.raises(OSError, match="simulated write failure"):
+        verification_service._save_evidence_file(
+            PDF,
+            verification_context.settings,
+        )
+
+    directory = verification_service.storage_root(verification_context.settings)
+    assert list(directory.glob("*.pdf")) == []
+
+
+def test_evidence_file_is_removed_when_database_commit_fails(
+    verification_context: VerificationContext,
+    monkeypatch,
+) -> None:
+    prepare_alumni(verification_context)
+
+    def failing_commit(_session):
+        raise RuntimeError("simulated commit failure")
+
+    monkeypatch.setattr(Session, "commit", failing_commit)
+
+    with pytest.raises(RuntimeError, match="simulated commit failure"):
+        upload(verification_context)
+
+    directory = verification_service.storage_root(verification_context.settings)
+    assert list(directory.glob("*.pdf")) == []
 
 
 def test_alumni_can_register_with_personal_email_and_remains_restricted(

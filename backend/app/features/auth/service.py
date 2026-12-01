@@ -61,6 +61,15 @@ def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
+def _verified_smtp_tls_context() -> ssl.SSLContext:
+    """Return a TLS client context with CA and hostname verification enabled."""
+    context = ssl.create_default_context(purpose=ssl.Purpose.SERVER_AUTH)
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
 def register_user(
     database: Session,
     registration: UserRegistration,
@@ -122,6 +131,21 @@ def deliver_verification_email(email: str, code: str, settings: Settings) -> Non
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="SMTP email delivery is not configured",
             )
+        has_username = bool(settings.smtp_username)
+        has_password = bool(
+            settings.smtp_password
+            and settings.smtp_password.get_secret_value()
+        )
+        if has_username != has_password:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="SMTP authentication is incompletely configured",
+            )
+        if has_username and not settings.smtp_use_tls:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Authenticated SMTP requires TLS",
+            )
         email_message = EmailMessage()
         email_message["Subject"] = "Your SwampSpace verification code"
         email_message["From"] = settings.smtp_from_address
@@ -137,8 +161,10 @@ def deliver_verification_email(email: str, code: str, settings: Settings) -> Non
                 settings.smtp_host, settings.smtp_port, timeout=15
             ) as smtp:
                 if settings.smtp_use_tls:
-                    smtp.starttls(context=ssl.create_default_context())
-                if settings.smtp_username and settings.smtp_password:
+                    smtp.ehlo()
+                    smtp.starttls(context=_verified_smtp_tls_context())
+                    smtp.ehlo()
+                if has_username and settings.smtp_password:
                     smtp.login(
                         settings.smtp_username,
                         settings.smtp_password.get_secret_value(),
