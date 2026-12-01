@@ -9,6 +9,8 @@ import MemberSearch from './features/profiles/MemberSearch'
 import Inbox from './features/messages/Inbox'
 import Chat from './features/messages/Chat'
 import Feed from './features/community/Feed'
+import VerificationStatus from './features/auth/VerificationStatus'
+import AdminVerificationDashboard from './features/auth/AdminVerificationDashboard'
 
 
 export default function App() {
@@ -54,12 +56,18 @@ export default function App() {
                         <a href="/profiles/me">My Profile</a>
                         <a href="/messages">Messages</a>
                         <a href="/members">Find Members</a>
+                        <a href="/verification">Verification</a>
+                        {authenticatedUser.role === 'admin' && <a href="/admin/verifications">Admin</a>}
                         <button className="secondary" onClick={logout}>Log out</button>
                     </nav>
                 </header>
                 <main>
                     {sessionError && <p role="alert" className="error">{sessionError}</p>}
-                    {(!authenticatedUser.email_verified || authenticatedUser.account_status !== 'active' || authenticatedUser.affiliation_status !== 'verified') ? (
+                    {window.location.pathname === '/admin/verifications' ? (
+                        <AdminVerificationDashboard />
+                    ) : window.location.pathname === '/verification' ? (
+                        <VerificationStatus />
+                    ) : (!authenticatedUser.email_verified || authenticatedUser.account_status !== 'active' || authenticatedUser.affiliation_status !== 'verified') ? (
                         <section className="panel">
                             <h1>Membership verification required</h1>
                             <p>Profiles and member search are available to verified UF community members.</p>
@@ -67,6 +75,7 @@ export default function App() {
                                 ? 'Complete email verification first. UF affiliation must also be confirmed by the approved membership process.' :
                                 'Your email is verified. UF affiliation verification is still required before you can access member content.'}
                             </p>
+                            <a href="/verification">View verification status</a>
                         </section>
                     ) : editing ? (
                             <EditProfile profile={editProfile} user={authenticatedUser} onCancel={() => setEditing(false)} onSaved={profile => {

@@ -1,10 +1,11 @@
 import json
+import ssl
 from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import timedelta
 
 import pytest
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
@@ -18,7 +19,8 @@ from app.core.database import (
     get_db,
 )
 from app.core.security import require_admin, require_verified_member, utc_now
-from app.features.auth.models import AuthSession, EmailVerificationToken, User
+from app.features.auth.models import AuthSession, EmailVerificationCode, User
+from app.features.auth import service as auth_service
 from app.main import create_app
 
 
@@ -77,6 +79,7 @@ def registration_payload(email: str = "student@ufl.edu") -> dict[str, str]:
         "email": email,
         "display_name": "Test Student",
         "password": PASSWORD,
+        "affiliation": "student",
     }
 
 
@@ -91,11 +94,88 @@ def login(context: AuthTestContext, email: str = "student@ufl.edu"):
     )
 
 
-def verification_token(context: AuthTestContext, line_number: int = -1) -> str:
+def verification_code(context: AuthTestContext, line_number: int = -1) -> str:
     outbox_lines = context.settings.email_outbox_path
     with open(outbox_lines, encoding="utf-8") as outbox:
         messages = [json.loads(line) for line in outbox if line.strip()]
-    return messages[line_number]["verification_token"]
+    return messages[line_number]["verification_code"]
+
+
+def test_authenticated_smtp_uses_verified_tls_before_login(monkeypatch) -> None:
+    events: list[object] = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            events.append(("connect", host, port, timeout))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def ehlo(self):
+            events.append("ehlo")
+
+        def starttls(self, *, context):
+            events.append(("starttls", context))
+
+        def login(self, username, password):
+            events.append(("login", username, password))
+
+        def send_message(self, _message):
+            events.append("send")
+
+    monkeypatch.setattr(auth_service.smtplib, "SMTP", FakeSMTP)
+    settings = Settings(
+        environment="test",
+        secret_key="test-only-secret-that-is-not-used-outside-pytest",
+        email_delivery="smtp",
+        smtp_host="smtp.example.test",
+        smtp_from_address="noreply@example.test",
+        smtp_username="mailer",
+        smtp_password="not-a-real-password",
+        smtp_use_tls=True,
+    )
+
+    auth_service.deliver_verification_email(
+        "student@ufl.edu", "123456", settings
+    )
+
+    starttls_event = next(event for event in events if isinstance(event, tuple) and event[0] == "starttls")
+    tls_context = starttls_event[1]
+    assert tls_context.check_hostname is True
+    assert tls_context.verify_mode == ssl.CERT_REQUIRED
+    assert tls_context.minimum_version >= ssl.TLSVersion.TLSv1_2
+    assert events.index(starttls_event) < events.index(
+        ("login", "mailer", "not-a-real-password")
+    )
+    assert events.index(("login", "mailer", "not-a-real-password")) < events.index("send")
+
+
+def test_authenticated_smtp_rejects_plaintext_configuration(monkeypatch) -> None:
+    def unexpected_smtp(*_args, **_kwargs):
+        pytest.fail("SMTP connection must not open for plaintext authentication")
+
+    monkeypatch.setattr(auth_service.smtplib, "SMTP", unexpected_smtp)
+    settings = Settings(
+        environment="test",
+        secret_key="test-only-secret-that-is-not-used-outside-pytest",
+        email_delivery="smtp",
+        smtp_host="smtp.example.test",
+        smtp_from_address="noreply@example.test",
+        smtp_username="mailer",
+        smtp_password="not-a-real-password",
+        smtp_use_tls=False,
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        auth_service.deliver_verification_email(
+            "student@ufl.edu", "123456", settings
+        )
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail == "Authenticated SMTP requires TLS"
 
 
 def test_successful_registration(auth_context: AuthTestContext) -> None:
@@ -194,36 +274,39 @@ def test_logout_invalidates_session(auth_context: AuthTestContext) -> None:
         assert session.invalidated_at is not None
 
 
-def test_verification_token_expiration_and_reuse(
+def test_verification_code_expiration_and_reuse(
     auth_context: AuthTestContext,
 ) -> None:
     register(auth_context, "expired@ufl.edu")
-    expired_token = verification_token(auth_context)
+    expired_code = verification_code(auth_context)
     with auth_context.session_factory() as database:
         token_record = database.scalar(
-            select(EmailVerificationToken).join(User).where(User.email == "expired@ufl.edu")
+            select(EmailVerificationCode).join(User).where(User.email == "expired@ufl.edu")
         )
         assert token_record is not None
         token_record.expires_at = utc_now() - timedelta(minutes=1)
         database.commit()
 
     expired_response = auth_context.client.post(
-        "/api/auth/verify-email", json={"token": expired_token}
+        "/api/auth/verify-email",
+        json={"email": "expired@ufl.edu", "code": expired_code},
     )
     assert expired_response.status_code == 400
 
     register(auth_context, "reused@ufl.edu")
-    reusable_token = verification_token(auth_context)
+    reusable_code = verification_code(auth_context)
     first_use = auth_context.client.post(
-        "/api/auth/verify-email", json={"token": reusable_token}
+        "/api/auth/verify-email",
+        json={"email": "reused@ufl.edu", "code": reusable_code},
     )
     second_use = auth_context.client.post(
-        "/api/auth/verify-email", json={"token": reusable_token}
+        "/api/auth/verify-email",
+        json={"email": "reused@ufl.edu", "code": reusable_code},
     )
 
     assert first_use.status_code == 200
     assert first_use.json()["user"]["email_verified"] is True
-    assert first_use.json()["user"]["affiliation_status"] == "unverified"
+    assert first_use.json()["user"]["affiliation_status"] == "verified"
     assert second_use.status_code == 400
 
 

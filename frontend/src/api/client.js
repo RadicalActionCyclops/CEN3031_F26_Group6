@@ -34,8 +34,12 @@ export async function apiRequest(path, options = {}) {
   }
 
   if (options.body !== undefined && options.body !== null) {
-    headers.set('Content-Type', 'application/json')
-    requestOptions.body = JSON.stringify(options.body)
+    if (options.body instanceof FormData) {
+      requestOptions.body = options.body
+    } else {
+      headers.set('Content-Type', 'application/json')
+      requestOptions.body = JSON.stringify(options.body)
+    }
   }
 
   if (WRITE_METHODS.has(method)) {

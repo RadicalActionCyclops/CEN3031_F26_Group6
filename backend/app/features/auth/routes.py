@@ -23,13 +23,15 @@ from app.features.auth.schemas import (
     LoginRequest,
     LoginResponse,
     RegistrationResponse,
+    ResendVerificationRequest,
     UserRegistration,
 )
 from app.features.auth.service import (
     invalidate_session,
     login_user,
     register_user,
-    verify_email_token,
+    resend_verification_code,
+    verify_email_code,
 )
 
 
@@ -54,7 +56,7 @@ def register(
 ) -> RegistrationResponse:
     result = register_user(database, registration, settings)
     return RegistrationResponse(
-        detail="Account created. Check the development email outbox to verify your email.",
+        detail="Account created. Enter the six-digit code sent to your email.",
         verification_delivery=settings.email_delivery,
         user=result.user,
     )
@@ -121,13 +123,30 @@ def verify_email(
     database: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> EmailVerificationResponse:
-    user = verify_email_token(database, verification.token, settings)
+    user = verify_email_code(
+        database, str(verification.email), verification.code, settings
+    )
+    detail = (
+        "Student email verified under the SwampSpace class-project policy. "
+        "This is not official UF enrollment verification."
+        if user.affiliation.value == "student"
+        else "Email ownership verified. Submit redacted graduation evidence for review."
+    )
     return EmailVerificationResponse(
-        detail=(
-            "Email ownership verified. UF affiliation remains unverified until an "
-            "approved identity process confirms it."
-        ),
+        detail=detail,
         user=user,
+    )
+
+
+@router.post("/resend-verification", response_model=DetailResponse)
+def resend_verification(
+    request: ResendVerificationRequest,
+    database: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> DetailResponse:
+    resend_verification_code(database, str(request.email), settings)
+    return DetailResponse(
+        detail="If the account is eligible, a new verification code was sent."
     )
 
 
