@@ -9,6 +9,7 @@ import MemberSearch from './features/profiles/MemberSearch'
 import Inbox from './features/messages/Inbox'
 import Chat from './features/messages/Chat'
 import Feed from './features/community/Feed'
+import JobBoard from './features/community/JobBoard'
 import VerificationStatus from './features/auth/VerificationStatus'
 import AdminVerificationDashboard from './features/auth/AdminVerificationDashboard'
 
@@ -53,6 +54,7 @@ export default function App() {
                     <a className="brand" href="/">SwampSpace</a>
                     <nav aria-label="Main navigation">
                         <a href="/community">Community</a>
+                        <a href="/jobs">Jobs</a>
                         <a href="/profiles/me">My Profile</a>
                         <a href="/messages">Messages</a>
                         <a href="/members">Find Members</a>
@@ -85,6 +87,8 @@ export default function App() {
                             }} />
                     ) : window.location.pathname === '/community' ? (
                             <Feed userId={authenticatedUser.id} />
+                    ) : window.location.pathname === '/jobs' ? (
+                            <JobBoard />
                     ) : window.location.pathname === '/messages' ? (
                         <Inbox />
                     ) : window.location.pathname.startsWith('/messages/') ? (

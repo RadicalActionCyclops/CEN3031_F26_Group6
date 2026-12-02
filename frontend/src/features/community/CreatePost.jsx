@@ -24,6 +24,7 @@ export default function CreatePost({ onCreated }) {
                 content: trimmedContent
             })
 
+            // Clear the editor and notify the feed so the new post appears immediately.
             setContent('')
             onCreated(post)
         } catch (requestError) {
@@ -44,7 +45,7 @@ export default function CreatePost({ onCreated }) {
                     value={content}
                     onChange={event => setContent(event.target.value)}
 
-                    //  Override default browser Tab key behavior to facilitate paragraph indentations
+                    //  Override default browser Tab key behavior to facilitate paragraph indentations.
                     //  TODO: Functionality currently breaks Ctrl+Z (undo)/Ctrl+Y (redo) behavior. Find a way to fix.
                     onKeyDown={event => {
                         if (event.key === 'Tab') {
@@ -54,12 +55,12 @@ export default function CreatePost({ onCreated }) {
                             const start = textarea.selectionStart
                             const end = textarea.selectionEnd
 
-                            if (event.shiftKey) { // Delete preceding tab if one exists and Shift is held
+                            if (event.shiftKey) { // Delete preceding tab when Shift+Tab is pressed.
                                 if (start > 0 && content[start - 1] === '\t' && start === end) {
                                     textarea.setRangeText('', start - 1, start, 'end')
                                     setContent(textarea.value)
                                 }
-                            } else { // Insert tab character
+                            } else { // Insert tab at the cursor or replace selected text.
                                 textarea.setRangeText('\t', start, end, 'end')
                                 setContent(textarea.value)
                             }

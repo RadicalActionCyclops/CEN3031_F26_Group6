@@ -2,12 +2,14 @@ from app.features.auth.models import AccountStatus, AffiliationStatus, User
 from test_auth import auth_context, login, register
 
 
+# Registers a test member and optionally marks their account as verified.
 def member(context, email="student@ufl.edu", *, verified=True):
     response = register(context, email=email)
     assert response.status_code == 201
     user_id = response.json()["user"]["id"]
 
     if verified:
+        # Simulate successful email and UF affiliation verification.
         with context.session_factory() as db:
             user = db.get(User, user_id)
             user.email_verified = True
@@ -18,6 +20,7 @@ def member(context, email="student@ufl.edu", *, verified=True):
     login(context, email)
     return user_id
 
+# Sends an API request, optionally including CSRF protection and a JSON payload.
 def write(
         context,
         method="post",
@@ -36,6 +39,7 @@ def write(
 
     return getattr(context.client, method)(path, **kwargs)
 
+# Verifies that a member can publish a post and retrieve it from the feed.
 def test_create_and_list_posts(auth_context):
     user_id = member(auth_context)
 
@@ -55,6 +59,7 @@ def test_create_and_list_posts(auth_context):
     assert len(response.json()) == 1
     assert response.json()[0]["id"] == post["id"]
 
+# Verifies that empty post content is rejected.
 def test_create_post_rejects_empty_content(auth_context):
     member(auth_context)
 
@@ -62,6 +67,7 @@ def test_create_post_rejects_empty_content(auth_context):
 
     assert response.status_code == 422
 
+# Verifies that whitespace-only posts are rejected.
 def test_create_post_rejects_whitespace_content(auth_context):
     member(auth_context)
 
@@ -69,6 +75,7 @@ def test_create_post_rejects_whitespace_content(auth_context):
 
     assert response.status_code == 422
 
+# Verifies that posts exceeding the character limit are rejected.
 def test_create_post_rejects_content_over_limit(auth_context):
     member(auth_context)
 
@@ -76,6 +83,7 @@ def test_create_post_rejects_content_over_limit(auth_context):
 
     assert response.status_code == 422
 
+# Verifies that surrounding whitespace is removed without stripping paragraph indentation.
 def test_create_post_strips_surrounding_whitespace(auth_context):
     member(auth_context)
 
@@ -94,6 +102,7 @@ def test_create_post_strips_surrounding_whitespace(auth_context):
 
     assert response2.status_code == 422
 
+# Verifies that the author can edit their own post.
 def test_author_can_edit_post(auth_context):
     member(auth_context)
 
@@ -113,6 +122,7 @@ def test_author_can_edit_post(auth_context):
     assert response.status_code == 200
     assert response.json()["content"] == "Updated post"
 
+# Verifies that members cannot edit posts belonging to other users.
 def test_user_cannot_edit_anothers_post(auth_context):
     member(auth_context, email="first@ufl.edu")
 
@@ -133,6 +143,7 @@ def test_user_cannot_edit_anothers_post(auth_context):
 
     assert response.status_code == 404
 
+# Verifies that the author can delete their own post.
 def test_author_can_delete_post(auth_context):
     member(auth_context)
 
@@ -154,6 +165,7 @@ def test_author_can_delete_post(auth_context):
     assert posts.status_code == 200
     assert all(post["id"] != post_id for post in posts.json())
 
+# Verifies that members cannot delete posts belonging to other users.
 def test_user_cannot_delete_anothers_post(auth_context):
     member(auth_context, email="first@ufl.edu")
 
@@ -176,6 +188,7 @@ def test_user_cannot_delete_anothers_post(auth_context):
     posts = auth_context.client.get("/api/community/posts")
     assert any(post["id"] == post_id for post in posts.json())
 
+# Verifies that unverified accounts cannot publish posts.
 def test_unverified_user_cannot_post(auth_context):
     member(auth_context, verified=False)
 
@@ -186,6 +199,7 @@ def test_unverified_user_cannot_post(auth_context):
 
     assert response.status_code == 403
 
+# Verifies that creating a post requires a valid CSRF token.
 def test_create_post_requires_csrf(auth_context):
     member(auth_context)
 
@@ -197,6 +211,7 @@ def test_create_post_requires_csrf(auth_context):
 
     assert response.status_code == 403
 
+# Verifies that editing a post requires a valid CSRF token.
 def test_edit_post_requires_csrf(auth_context):
     member(auth_context)
 
@@ -216,6 +231,7 @@ def test_edit_post_requires_csrf(auth_context):
 
     assert response.status_code == 403
 
+# Verifies that deleting a post requires a valid CSRF token.
 def test_delete_post_requires_csrf(auth_context):
     member(auth_context)
 
@@ -237,6 +253,7 @@ def test_delete_post_requires_csrf(auth_context):
     posts = auth_context.client.get("/api/community/posts")
     assert any(post["id"] == post_id for post in posts.json())
 
+# Verifies that editing a post changes its updated_at timestamp.
 def test_edit_updates_timestamp(auth_context):
     member(auth_context)
 

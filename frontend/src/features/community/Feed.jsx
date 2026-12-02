@@ -12,6 +12,7 @@ export default function Feed({ userId }) {
     const [savingEdit, setSavingEdit] = useState(false)
     const [deletingPostId, setDeletingPostId] = useState(null)
 
+    // Fetches the latest posts from the backend.
     const loadPosts = useCallback(async () => {
         setError('')
         try {
@@ -24,27 +25,32 @@ export default function Feed({ userId }) {
         }
     }, [])
 
+    // Load the feed when the component first appears.
     useEffect(() => {
         loadPosts()
     }, [loadPosts])
 
+    // Add newly published posts to the top of the feed without reloading everything.
     function handleCreated(post) {
         setPosts(currentPosts => [post, ...currentPosts])
     }
 
+    // Populate the editor with the selected post's current content.
     function handleEdit(post) {
         setEditingPostId(post.id)
         setEditedContent(post.content)
     }
 
+    // Discard changes and close the editor.
     function handleCancelEdit() {
         setEditingPostId(null)
         setEditedContent('')
     }
 
+    // Save changes to a post owned by the current user.
     async function handleSave(postId) {
         const originalPost = posts.find(post => post.id === postId)
-        // Trim surrounding whitespace, except for leading tabs
+        // Trim surrounding whitespace, except for leading tabs.
         const trimmedContent = editedContent.replace(/^(?:[^\S\t])+/u, '').trimEnd()
 
         if (!trimmedContent) {
@@ -61,6 +67,7 @@ export default function Feed({ userId }) {
                 { content: trimmedContent }
             )
 
+            // Replace the old post in the feed with the updated response.
             setPosts(currentPosts =>
                 currentPosts.map(post =>
                     post.id === postId ? updatedPost : post
@@ -76,6 +83,7 @@ export default function Feed({ userId }) {
         }
     }
 
+    // Delete a post after the user confirms the action.
     async function handleDelete(postId) {
         if (!window.confirm('Are you sure you want to delete this post?'))
             return
@@ -85,6 +93,7 @@ export default function Feed({ userId }) {
         try {
             await api.delete(`/community/posts/${postId}`)
 
+            // Remove the deleted post from the feed without another API request.
             setPosts(currentPosts =>
                 currentPosts.filter(post => post.id !== postId)
             )
@@ -135,7 +144,7 @@ export default function Feed({ userId }) {
                                 value={editedContent}
                                 onChange={event => setEditedContent(event.target.value)}
 
-                                //  Override default browser Tab key behavior to facilitate paragraph indentations
+                                //  Override default browser Tab key behavior to facilitate paragraph indentations.
                                 //  TODO: Functionality currently breaks Ctrl+Z (undo)/Ctrl+Y (redo) behavior. Find a way to fix.
                                 onKeyDown={event => {
                                     if (event.key === 'Tab') {
@@ -145,12 +154,12 @@ export default function Feed({ userId }) {
                                         const start = textarea.selectionStart
                                         const end = textarea.selectionEnd
 
-                                        if (event.shiftKey) { // Delete preceding tab if one exists on Shift+Tab press
+                                        if (event.shiftKey) { // Delete preceding tab when Shift+Tab is pressed.
                                             if (start > 0 && editedContent[start - 1] === '\t' && start === end) {
                                                 textarea.setRangeText('', start - 1, start, 'end')
                                                 setEditedContent(textarea.value)
                                             }
-                                        } else { // Insert tab character on Tab press
+                                        } else { // Insert tab at the cursor or replace selected text.
                                             textarea.setRangeText('\t', start, end, 'end')
                                             setEditedContent(textarea.value)
                                         }
