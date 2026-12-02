@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.features.auth.models import (
     AccountStatus,
     AffiliationStatus,
+    AffiliationType,
     AuthSession,
     User,
     UserRole,
@@ -169,6 +170,14 @@ def require_verified_member(user: User = Depends(get_current_user)) -> User:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Verified UF community membership is required",
+        )
+    return user
+
+def require_verified_alumni(user: User = Depends(require_verified_member)) -> User:
+    if user.affiliation != AffiliationType.ALUMNI:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Verified alumni membership is required",
         )
     return user
 
