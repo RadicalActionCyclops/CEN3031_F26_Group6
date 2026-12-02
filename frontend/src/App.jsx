@@ -55,6 +55,7 @@ export default function App() {
                     <nav aria-label="Main navigation">
                         <a href="/community">Community</a>
                         <a href="/jobs">Jobs</a>
+                        {authenticatedUser.affiliation === 'alumni' && <a href="/alumni">Alumni Board</a>}
                         <a href="/profiles/me">My Profile</a>
                         <a href="/messages">Messages</a>
                         <a href="/members">Find Members</a>
@@ -86,31 +87,47 @@ export default function App() {
                                 setEditing(false)
                             }} />
                     ) : window.location.pathname === '/community' ? (
-                            <Feed userId={authenticatedUser.id} />
+                        <Feed userId={authenticatedUser.id} />
                     ) : window.location.pathname === '/jobs' ? (
-                            <JobBoard />
+                        <JobBoard />
+                    ) : window.location.pathname === '/alumni' ? (
+                        authenticatedUser.affiliation === 'alumni' ? (
+                            <Feed
+                                userId={authenticatedUser.id}
+                                endpoint="/community/posts/alumni"
+                                title="Alumni Board"
+                                createHeading="Share with fellow alumni"
+                                placeholder="Write a post to the UF alumni community..."
+                            />
+                        ) : (
+                            <section className="panel">
+                                <h1>Alumni access required</h1>
+                                <p>This community board is only available to verified UF alumni.</p>
+                                <a href="/community">Back to Community Feed</a>
+                            </section>
+                        )
                     ) : window.location.pathname === '/messages' ? (
                         <Inbox />
                     ) : window.location.pathname.startsWith('/messages/') ? (
                         <Chat userId={window.location.pathname.split('/')[2]} />
                     ) : window.location.pathname === '/members' ? (
-                            <MemberSearch />
+                        <MemberSearch />
                     ) : (
-                            <Profile
-                                user={authenticatedUser}
-                                userId={
-                                    window.location.pathname.startsWith('/profiles/')
-                                        ? window.location.pathname.split('/')[2] === 'me'
-                                            ? null
-                                            : window.location.pathname.split('/')[2]
-                                        : null
-                                }
-                                onEdit={profile => {
-                                    setEditProfile(profile)
-                                    setEditing(true)
-                                }}
-                                savedProfile={savedProfile}
-                            />
+                        <Profile
+                            user={authenticatedUser}
+                            userId={
+                                window.location.pathname.startsWith('/profiles/')
+                                    ? window.location.pathname.split('/')[2] === 'me'
+                                        ? null
+                                        : window.location.pathname.split('/')[2]
+                                    : null
+                            }
+                            onEdit={profile => {
+                                setEditProfile(profile)
+                                setEditing(true)
+                            }}
+                            savedProfile={savedProfile}
+                        />
                     )}
                 </main>
             </>

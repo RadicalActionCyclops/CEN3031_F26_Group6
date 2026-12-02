@@ -27,6 +27,21 @@ class CommunityPost(Base):
     # Allows the author's account information to be accessed through the post.
     user: Mapped[User] = relationship()
 
+class AlumniPost(Base):
+    __tablename__ = "alumni_posts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
+    user: Mapped[User] = relationship()
 
 # Stores job and internship listings displayed on the community jobs board.
 class JobListing(Base):
