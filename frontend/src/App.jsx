@@ -53,6 +53,7 @@ export default function App() {
                     <a className="brand" href="/">SwampSpace</a>
                     <nav aria-label="Main navigation">
                         <a href="/community">Community</a>
+                        {authenticatedUser.affiliation === 'alumni' && <a href="/alumni">Alumni Board</a>}
                         <a href="/profiles/me">My Profile</a>
                         <a href="/messages">Messages</a>
                         <a href="/members">Find Members</a>
@@ -85,6 +86,22 @@ export default function App() {
                             }} />
                     ) : window.location.pathname === '/community' ? (
                             <Feed userId={authenticatedUser.id} />
+                    ) : window.location.pathname === '/alumni' ? (
+                        authenticatedUser.affiliation === 'alumni' ? (
+                            <Feed
+                                userId={authenticatedUser.id}
+                                endpoint="/community/posts/alumni"
+                                title="Alumni Board"
+                                createHeading="Share with fellow alumni"
+                                placeholder="Write a post to the UF alumni community..."
+                            />
+                        ) : (
+                            <section className="panel">
+                                <h1>Alumni access required</h1>
+                                <p>This community board is only available to verified UF alumni.</p>
+                                <a href="/community">Back to Community Feed</a>
+                            </section>
+                        )
                     ) : window.location.pathname === '/messages' ? (
                         <Inbox />
                     ) : window.location.pathname.startsWith('/messages/') ? (

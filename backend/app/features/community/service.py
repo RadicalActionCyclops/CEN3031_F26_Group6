@@ -3,11 +3,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.features.auth.models import User, utc_now
-from app.features.community.models import CommunityPost
+from app.features.community.models import AlumniPost, CommunityPost
 from app.features.community.schemas import PostCreate, PostUpdate, PostResponse
 
+PostModel = type[CommunityPost] | type[AlumniPost]
 
-def post_response(post: CommunityPost) -> PostResponse:
+
+def post_response(post: CommunityPost | AlumniPost) -> PostResponse:
     return PostResponse(
         id=post.id,
         user_id=post.user_id,
@@ -17,19 +19,19 @@ def post_response(post: CommunityPost) -> PostResponse:
         updated_at=post.updated_at,
     )
 
-def get_posts(database: Session) -> list[PostResponse]:
+def get_posts(database: Session, model: PostModel = CommunityPost) -> list[PostResponse]:
     posts = database.scalars(
-        select(CommunityPost)
-        .options(joinedload(CommunityPost.user))
-        .order_by(CommunityPost.created_at.desc(), CommunityPost.id.desc())
+        select(model)
+        .options(joinedload(model.user))
+        .order_by(model.created_at.desc(), model.id.desc())
     ).all()
 
     return [post_response(post) for post in posts]
 
 def create_post(
-        database: Session, user: User, data: PostCreate
+        database: Session, user: User, data: PostCreate, model: PostModel = CommunityPost
 ) -> PostResponse:
-    post = CommunityPost(
+    post = model(
         user_id=user.id,
         user=user,
         content=data.content,
@@ -41,14 +43,14 @@ def create_post(
     return post_response(post)
 
 def update_post(
-        database: Session, user: User, post_id: int, data: PostUpdate
+        database: Session, user: User, post_id: int, data: PostUpdate, model: PostModel = CommunityPost,
 ) -> PostResponse:
     post = database.scalar(
-        select(CommunityPost)
-        .options(joinedload(CommunityPost.user))
+        select(model)
+        .options(joinedload(model.user))
         .where(
-            CommunityPost.id == post_id,
-            CommunityPost.user_id == user.id,
+            model.id == post_id,
+            model.user_id == user.id,
         )
     )
 
@@ -63,11 +65,11 @@ def update_post(
 
     return post_response(post)
 
-def delete_post(database: Session, user: User, post_id: int) -> None:
+def delete_post(database: Session, user: User, post_id: int, model: PostModel = CommunityPost) -> None:
     post = database.scalar(
-        select(CommunityPost).where(
-            CommunityPost.id == post_id,
-            CommunityPost.user_id == user.id,
+        select(model).where(
+            model.id == post_id,
+            model.user_id == user.id,
         )
     )
 

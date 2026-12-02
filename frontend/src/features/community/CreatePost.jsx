@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import { api } from '../../api/client'
 
-export default function CreatePost({ onCreated }) {
+export default function CreatePost({
+    onCreated,
+    endpoint = '/community/posts',
+    heading = 'Share with the community',
+    placeholder = 'Write a post to the UF community...',
+}) {
     const [content, setContent] = useState('')
     const [error, setError] = useState('')
     const [loading, setLoading] = useState(false)
@@ -20,7 +25,7 @@ export default function CreatePost({ onCreated }) {
         setLoading(true)
 
         try {
-            const post = await api.post('/community/posts', {
+            const post = await api.post(endpoint, {
                 content: trimmedContent
             })
 
@@ -35,7 +40,7 @@ export default function CreatePost({ onCreated }) {
 
     return (
         <section className="panel">
-            <h2>Share with the community</h2>
+            <h2>{heading}</h2>
 
             <form onSubmit={handleSubmit}>
                 <label htmlFor="post-content">What's on your mind?</label>
@@ -68,7 +73,7 @@ export default function CreatePost({ onCreated }) {
 
                     maxLength={5000}
                     rows={5}
-                    placeholder="Write a post to the UF community..."
+                    placeholder={placeholder}
                     required
                 />
 
