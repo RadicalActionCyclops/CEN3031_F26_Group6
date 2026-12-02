@@ -28,6 +28,7 @@ from app.features.verification.models import AlumniVerificationRequest
 from app.features.verification import service as verification_service
 from app.main import create_app
 
+import os
 
 PASSWORD = "correct horse battery staple"
 PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n"
@@ -165,8 +166,9 @@ def test_evidence_write_runs_in_threadpool_with_private_permissions(
         assert request is not None and request.storage_key is not None
     directory = verification_service.storage_root(verification_context.settings)
     destination = directory / request.storage_key
-    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
-    assert stat.S_IMODE(destination.stat().st_mode) == 0o600
+    if os.name != "nt": # POSIX permission bits are not reliably represented on Windows.
+        assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+        assert stat.S_IMODE(destination.stat().st_mode) == 0o600
 
 
 def test_partial_evidence_file_is_removed_when_write_fails(

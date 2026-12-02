@@ -9,6 +9,7 @@ import MemberSearch from './features/profiles/MemberSearch'
 import Inbox from './features/messages/Inbox'
 import Chat from './features/messages/Chat'
 import Feed from './features/community/Feed'
+import JobBoard from './features/community/JobBoard'
 import VerificationStatus from './features/auth/VerificationStatus'
 import AdminVerificationDashboard from './features/auth/AdminVerificationDashboard'
 
@@ -53,6 +54,7 @@ export default function App() {
                     <a className="brand" href="/">SwampSpace</a>
                     <nav aria-label="Main navigation">
                         <a href="/community">Community</a>
+                        <a href="/jobs">Jobs</a>
                         {authenticatedUser.affiliation === 'alumni' && <a href="/alumni">Alumni Board</a>}
                         <a href="/profiles/me">My Profile</a>
                         <a href="/messages">Messages</a>
@@ -85,7 +87,9 @@ export default function App() {
                                 setEditing(false)
                             }} />
                     ) : window.location.pathname === '/community' ? (
-                            <Feed userId={authenticatedUser.id} />
+                        <Feed userId={authenticatedUser.id} />
+                    ) : window.location.pathname === '/jobs' ? (
+                        <JobBoard />
                     ) : window.location.pathname === '/alumni' ? (
                         authenticatedUser.affiliation === 'alumni' ? (
                             <Feed
@@ -107,23 +111,23 @@ export default function App() {
                     ) : window.location.pathname.startsWith('/messages/') ? (
                         <Chat userId={window.location.pathname.split('/')[2]} />
                     ) : window.location.pathname === '/members' ? (
-                            <MemberSearch />
+                        <MemberSearch />
                     ) : (
-                            <Profile
-                                user={authenticatedUser}
-                                userId={
-                                    window.location.pathname.startsWith('/profiles/')
-                                        ? window.location.pathname.split('/')[2] === 'me'
-                                            ? null
-                                            : window.location.pathname.split('/')[2]
-                                        : null
-                                }
-                                onEdit={profile => {
-                                    setEditProfile(profile)
-                                    setEditing(true)
-                                }}
-                                savedProfile={savedProfile}
-                            />
+                        <Profile
+                            user={authenticatedUser}
+                            userId={
+                                window.location.pathname.startsWith('/profiles/')
+                                    ? window.location.pathname.split('/')[2] === 'me'
+                                        ? null
+                                        : window.location.pathname.split('/')[2]
+                                    : null
+                            }
+                            onEdit={profile => {
+                                setEditProfile(profile)
+                                setEditing(true)
+                            }}
+                            savedProfile={savedProfile}
+                        />
                     )}
                 </main>
             </>
