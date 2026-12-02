@@ -2,7 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import CreatePost from './CreatePost'
 
-export default function Feed({ userId }) {
+export default function Feed({
+    userId,
+    endpoint = '/community/posts',
+    title = 'Community Feed',
+    createHeading = 'Share with the community',
+    placeholder = 'Write a post to the UF community...',
+}) {
     const [posts, setPosts] = useState([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
@@ -16,14 +22,14 @@ export default function Feed({ userId }) {
     const loadPosts = useCallback(async () => {
         setError('')
         try {
-            const data = await api.get('/community/posts')
+            const data = await api.get(endpoint)
             setPosts(data)
         } catch (requestError) {
             setError(requestError.message || 'Unable to load community posts.')
         } finally {
             setLoading(false)
         }
-    }, [])
+    }, [endpoint])
 
     // Load the feed when the component first appears.
     useEffect(() => {
@@ -63,7 +69,7 @@ export default function Feed({ userId }) {
 
         try {
             const updatedPost = await api.patch(
-                `/community/posts/${postId}`,
+                `${endpoint}/${postId}`,
                 { content: trimmedContent }
             )
 
@@ -91,7 +97,7 @@ export default function Feed({ userId }) {
         setDeletingPostId(postId)
 
         try {
-            await api.delete(`/community/posts/${postId}`)
+            await api.delete(`${endpoint}${postId}`)
 
             // Remove the deleted post from the feed without another API request.
             setPosts(currentPosts =>
@@ -108,10 +114,15 @@ export default function Feed({ userId }) {
 
     return (
         <div className="community-feed">
-            <CreatePost onCreated={handleCreated} />
+            <CreatePost
+                onCreated={handleCreated}
+                endpoint={endpoint}
+                heading={createHeading}
+                placeholder={placeholder}
+            />
 
             <section className="panel">
-                <h2>Community Feed</h2>
+                <h2>{title}</h2>
 
                 {loading && <p>Loading posts...</p>}
 
