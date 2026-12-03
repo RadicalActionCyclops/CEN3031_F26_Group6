@@ -136,6 +136,15 @@ existing password or upgrades a real account.
 - `profiles.alumni.demo@ufl.edu`: Jordan Demo, Computer Science, class of 2022.
 - `profiles.finance.demo@ufl.edu`: Taylor Demo, Finance, class of 2027.
 
+These demo accounts persist in the database between sessions,
+which can make password retrieval difficult if the user did not save it anywhere.
+To remedy this (and to make it easier to demonstrate from scratch),
+run the following command to delete the demo users:
+
+```bash
+python -m app.features.profiles.reset_demo_accounts
+```
+
 Demo steps:
 
 1. Sign in as Alex and select **Create profile**.
@@ -169,6 +178,33 @@ the session's CSRF token. Writes always target the signed-in member.
 | PATCH | `/api/profiles/me` | Update supplied basic profile fields |
 | GET | `/api/profiles/<user-id>` | Available member profile |
 | GET | `/api/profiles` | Search using `q`, `major`, `graduation_year`, `limit`, `offset` |
+
+## Sprint 2 Jobs Board
+
+Users can access a board of job listings at `/JobBoard`.
+Each listing contains a job title, company name, job description,
+employment type, work arrangement, field, location, and application URL.
+
+Search matches keywords against titles and company names (case-insensitive),
+and users may filter listings by these categories:
+- Employment type: full-time, part-time, internship, or contract
+- Work arrangement: on-site, remote, or hybrid
+- Field: (depends on the jobs present in the database)
+
+### Local demo listings
+Similarly to the demo account creation, a script has been provided to
+populate the job board with premade listings, as post functionality is unimplemented.
+To generate these jobs, run the following from `backend` using its virtual environment:
+
+```bash
+python -m app.features.community.seed_jobs
+```
+
+To reset the board, run this command:
+
+```bash
+python -m app.features.community.clear_seeded_jobs
+```
 
 ## Git Workflow
 
